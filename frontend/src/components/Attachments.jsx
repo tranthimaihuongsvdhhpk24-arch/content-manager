@@ -5,7 +5,18 @@ import dayjs from 'dayjs';
 import api, { errorMessage } from '../api';
 import { useAuth } from '../auth';
 
+// Giống quy định ở backend/src/routes/attachments.js
+export const MAX_SIZE_MB = 100;
+export const ALLOWED_EXT = [
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg',
+  '.mp4', '.mov', '.webm', '.mp3',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt',
+  '.zip', '.rar', '.psd', '.ai',
+];
+
 const isImage = (a) => a.mime_type.startsWith('image/');
+// .mov thường chỉ xem được trên Safari, nên chỉ phát trực tiếp mp4 và webm
+const isVideo = (a) => ['video/mp4', 'video/webm'].includes(a.mime_type);
 const fileUrl = (a) => `/uploads/${a.stored_name}`;
 const sizeText = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
@@ -16,7 +27,8 @@ export default function Attachments({ content, canUpload, onChanged }) {
   const [uploading, setUploading] = useState(false);
   const items = content.attachments || [];
   const images = items.filter(isImage);
-  const others = items.filter((a) => !isImage(a));
+  const videos = items.filter(isVideo);
+  const others = items.filter((a) => !isImage(a) && !isVideo(a));
 
   const upload = async ({ file }) => {
     const body = new FormData();
@@ -54,8 +66,8 @@ export default function Attachments({ content, canUpload, onChanged }) {
   return (
     <div>
       {canUpload && (
-        <Upload customRequest={upload} showUploadList={false} multiple>
-          <Button icon={<UploadOutlined />} loading={uploading}>Tải file lên (tối đa 20 MB)</Button>
+        <Upload customRequest={upload} showUploadList={false} multiple accept={ALLOWED_EXT.join(',')}>
+          <Button icon={<UploadOutlined />} loading={uploading}>Tải ảnh / video / file (tối đa {MAX_SIZE_MB} MB)</Button>
         </Upload>
       )}
 
@@ -80,6 +92,21 @@ export default function Attachments({ content, canUpload, onChanged }) {
             ))}
           </Space>
         </Image.PreviewGroup>
+      )}
+
+      {videos.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          {videos.map((a) => (
+            <div key={a.id} style={{ marginBottom: 12 }}>
+              <video src={fileUrl(a)} controls preload="metadata"
+                     style={{ width: '100%', maxHeight: 320, borderRadius: 8, background: '#000' }} />
+              <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: '#71717a' }}>
+                <span style={{ flex: 1 }}>{a.file_name} · {sizeText(a.size)}</span>
+                {deleteButton(a)}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {others.length > 0 && (

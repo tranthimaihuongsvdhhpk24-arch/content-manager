@@ -9,11 +9,12 @@ const { wrap, HttpError } = require('../utils');
 const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-const MAX_SIZE_MB = 20;
+const MAX_SIZE_MB = 100;
 const ALLOWED_EXT = [
   '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg',
+  '.mp4', '.mov', '.webm', '.mp3',
   '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt',
-  '.zip', '.rar', '.psd', '.ai', '.mp3', '.mp4', '.mov',
+  '.zip', '.rar', '.psd', '.ai',
 ];
 
 // Tên file tiếng Việt bị multer đọc theo latin1 → đổi lại sang UTF-8

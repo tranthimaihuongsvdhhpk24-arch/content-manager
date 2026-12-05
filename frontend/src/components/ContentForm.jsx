@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Col, DatePicker, Form, Input, Modal, Row, Select } from 'antd';
-import { StarOutlined } from '@ant-design/icons';
+import { App, Button, Col, DatePicker, Form, Input, Modal, Row, Select, Typography, Upload } from 'antd';
+import { InboxOutlined, StarOutlined } from '@ant-design/icons';
 import CaptionReview from './CaptionReview';
+import Attachments, { ALLOWED_EXT, MAX_SIZE_MB } from './Attachments';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../api';
 import { FORMATS } from '../constants';
@@ -19,11 +20,51 @@ export default function ContentForm({ open, content, channels, users, onClose, o
   const [saving, setSaving] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [review, setReview] = useState(null);
+  const [pending, setPending] = useState([]);   // file đã chọn, chờ tải lên khi bấm Lưu
+  const [existing, setExisting] = useState(null); // bài đang sửa, kèm danh sách file đã có
   const channelId = Form.useWatch('channel_id', form);
+
+  // Kiểm tra file ngay khi chọn, giống quy định ở backend
+  const beforeUpload = (file) => {
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    if (!ALLOWED_EXT.includes(ext)) {
+      message.error(`Không hỗ trợ file ${ext}`);
+      return Upload.LIST_IGNORE;
+    }
+    if (file.size > MAX_SIZE_MB * 1024 * 1024) {
+      message.error(`${file.name} vượt quá ${MAX_SIZE_MB} MB`);
+      return Upload.LIST_IGNORE;
+    }
+    return false; // không tải ngay, chờ bấm Lưu
+  };
+
+  // Tải lần lượt các file đã chọn lên bài vừa lưu
+  const uploadPending = async (contentId) => {
+    let failed = 0;
+    for (let i = 0; i < pending.length; i += 1) {
+      const f = pending[i];
+      const body = new FormData();
+      body.append('file', f.originFileObj || f);
+      message.loading({ key: 'up', content: `Đang tải file ${i + 1}/${pending.length}: ${f.name}`, duration: 0 });
+      try {
+        await api.post(`/attachments/content/${contentId}`, body);
+      } catch (err) {
+        failed += 1;
+        message.error(`${f.name}: ${errorMessage(err)}`);
+      }
+    }
+    message.destroy('up');
+    return failed;
+  };
+
+  const reloadExisting = () =>
+    api.get(`/contents/${content.id}`).then((r) => setExisting(r.data)).catch(() => {});
 
   useEffect(() => {
     if (!open) return;
     form.resetFields();
+    setPending([]);
+    setExisting(content || null);
     if (content) {
       form.setFieldsValue({
         ...content,
@@ -48,7 +89,9 @@ export default function ContentForm({ open, content, channels, users, onClose, o
       const { data } = content
         ? await api.put(`/contents/${content.id}`, payload)
         : await api.post('/contents', payload);
-      message.success(content ? 'Đã cập nhật bài' : 'Đã tạo bài');
+      const failed = pending.length ? await uploadPending(data.id) : 0;
+      const uploaded = pending.length - failed;
+      message.success(`${content ? 'Đã cập nhật bài' : 'Đã tạo bài'}${uploaded ? `, đã tải lên ${uploaded} file` : ''}`);
       onSaved(data);
     } catch (err) {
       message.error(errorMessage(err));
@@ -75,7 +118,7 @@ export default function ContentForm({ open, content, channels, users, onClose, o
   };
 
   return (
-    <Modal open={open} title={content ? 'Sửa bài' : 'Thêm bài mới'} width={760}
+    <Modal open={open} title={content ? 'Sửa bài' : 'Thêm bài mới'} width={760} maskClosable={false}
            onCancel={onClose} onOk={submit} okText="Lưu" cancelText="Hủy"
            confirmLoading={saving} destroyOnClose>
       <Form form={form} layout="vertical">
@@ -141,6 +184,24 @@ export default function ContentForm({ open, content, channels, users, onClose, o
         </Row>
         <Form.Item name="note" label="Ghi chú">
           <Input.TextArea rows={2} />
+        </Form.Item>
+
+        <Form.Item label="Ảnh / video / file đính kèm">
+          {existing?.attachments?.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <Typography.Text type="secondary">File đã có:</Typography.Text>
+              <Attachments content={existing} canUpload={false} onChanged={reloadExisting} />
+            </div>
+          )}
+          <Upload.Dragger multiple listType="picture" fileList={pending} beforeUpload={beforeUpload}
+                          onChange={({ fileList }) => setPending(fileList)}
+                          accept={ALLOWED_EXT.join(',')}>
+            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+            <p className="ant-upload-text">Bấm hoặc kéo thả ảnh, video, file vào đây</p>
+            <p className="ant-upload-hint">
+              Chọn được nhiều file, mỗi file tối đa {MAX_SIZE_MB} MB. File sẽ được tải lên khi bấm Lưu.
+            </p>
+          </Upload.Dragger>
         </Form.Item>
       </Form>
     </Modal>
