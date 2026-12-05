@@ -1,13 +1,6 @@
 // Các tác vụ AI: gợi ý nội dung, kịch bản video, kế hoạch nội dung theo tháng, chấm điểm caption.
 // Không có AI_API_KEY hoặc API lỗi → trả kết quả mẫu để demo không bị gián đoạn.
 
-const CHANNEL_GUIDE = {
-  Facebook: 'caption 80-150 từ, mở đầu gây tò mò, có lời kêu gọi tương tác',
-  TikTok: 'caption ngắn dưới 40 từ, bắt trend, giọng trẻ trung',
-  YouTube: 'tiêu đề chứa từ khóa, mô tả 2-3 câu tóm nội dung video',
-  Website: 'tiêu đề chuẩn SEO, đoạn mô tả 50-80 từ',
-};
-
 const ROLE = 'Bạn là chuyên viên sáng tạo nội dung giàu kinh nghiệm của một công ty truyền thông Việt Nam.';
 const JSON_ONLY = 'Chỉ trả về JSON hợp lệ, không thêm chữ nào khác ngoài JSON.';
 
@@ -51,26 +44,120 @@ async function run(name, prompt, validate, fallback, maxTokens) {
 const slugTag = (s) => '#' + (s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '') || 'noidung');
 
-// 1. Gợi ý tiêu đề, caption, hashtag
-function suggest({ topic, channel, tone, audience }) {
-  const prompt = `${ROLE}
-Viết gợi ý nội dung bằng tiếng Việt cho:
-- Chủ đề: ${topic}
-- Kênh: ${channel} (${CHANNEL_GUIDE[channel] || 'phù hợp với kênh'})
-- Giọng văn: ${tone || 'thân thiện'}
-- Đối tượng: ${audience || 'người dùng mạng xã hội Việt Nam'}
-${JSON_ONLY} Dạng:
-{"titles": ["tiêu đề 1", "tiêu đề 2", "tiêu đề 3"], "caption": "...", "hashtags": ["#tag1", "#tag2", "#tag3", "#tag4", "#tag5"]}`;
+// Hướng dẫn chi tiết cho từng kênh, đưa vào yêu cầu gửi AI
+const CHANNEL_DETAIL = {
+  Facebook: 'Caption 100-200 từ, chia đoạn ngắn 1-3 câu, dùng emoji đầu dòng vừa phải, có thể dùng gạch đầu dòng liệt kê lợi ích. 3-6 hashtag. Khung giờ vàng thường 11h-13h và 19h-22h.',
+  TikTok: 'Caption ngắn 15-40 từ, câu đầu phải gây tò mò ngay, giọng trẻ, có thể dùng từ lóng phổ biến vừa phải. 4-8 hashtag gồm cả tag trend lẫn tag ngách. Khung giờ vàng thường 12h và 19h-23h.',
+  YouTube: 'Tiêu đề 50-70 ký tự chứa từ khóa chính ở đầu. Phần mô tả 120-250 từ: 2 câu tóm tắt, các mốc nội dung chính, lời kêu gọi đăng ký. 3-5 hashtag. Khung giờ đăng thường 17h-20h.',
+  Website: 'Tiêu đề chuẩn SEO 50-65 ký tự chứa từ khóa chính, đoạn mở bài 60-100 từ trả lời ngay nhu cầu người đọc, có gợi ý các tiêu đề phụ H2. Hashtag dùng như từ khóa SEO.',
+};
 
-  return run('suggest', prompt, (r) => Array.isArray(r.titles) && r.caption, () => ({
+const LENGTH_GUIDE = { short: 'ngắn hơn mức thông thường', medium: 'độ dài vừa phải', long: 'dài và chi tiết hơn mức thông thường' };
+const FORMAT_LABEL = { post: 'bài viết', video: 'video', image: 'hình ảnh / infographic' };
+
+// 1. Gợi ý nội dung đầy đủ: tiêu đề, câu mở đầu, nhiều phiên bản caption, CTA, hashtag theo nhóm, giờ đăng
+function suggest({ topic, channel, tone, audience, goal, format, key_points, brand, length }) {
+  const prompt = `${ROLE}
+Bạn nắm rõ thuật toán và văn hóa từng nền tảng mạng xã hội ở Việt Nam, viết tiếng Việt tự nhiên, có cảm xúc, tránh sáo rỗng và tránh lặp từ.
+
+THÔNG TIN BÀI:
+- Chủ đề: ${topic}
+- Kênh: ${channel}. Yêu cầu riêng của kênh: ${CHANNEL_DETAIL[channel] || 'phù hợp với kênh'}
+- Định dạng: ${FORMAT_LABEL[format] || 'bài viết'}
+- Mục tiêu: ${goal || 'tăng tương tác'}
+- Đối tượng: ${audience || 'người dùng mạng xã hội Việt Nam 18-35 tuổi'}
+- Giọng văn: ${tone || 'thân thiện'}
+- Thương hiệu: ${brand || 'không nêu'}
+- Thông tin chính bắt buộc nhắc tới: ${key_points || 'không có, tự đề xuất nội dung hấp dẫn và chính xác'}
+- Độ dài caption: ${LENGTH_GUIDE[length] || LENGTH_GUIDE.medium}
+
+YÊU CẦU:
+1. "angle": 1-2 câu nêu góc tiếp cận / insight khán giả khiến bài này đáng xem.
+2. "titles": 5 tiêu đề, mỗi cái một phong cách khác nhau: Tò mò, Con số, Câu hỏi, Cảm xúc, Lợi ích.
+3. "hooks": 3 câu mở đầu giữ chân người xem trong 3 giây đầu.
+4. "captions": 3 phiên bản caption HOÀN CHỈNH, sẵn sàng đăng, mỗi bản một phong cách: Kể chuyện, Ngắn gọn súc tích, Thuyết phục hành động. Mỗi bản có mở đầu thu hút, thân bài có giá trị cụ thể (không nói chung chung), kết bằng lời kêu gọi hành động. Dùng xuống dòng "\\n" để chia đoạn, emoji phù hợp kênh. Không đặt hashtag trong caption.
+5. "ctas": 3 lời kêu gọi hành động khác nhau phù hợp mục tiêu.
+6. "hashtags": chia 3 nhóm: "popular" (3-4 tag phổ biến), "niche" (3-4 tag ngách đúng chủ đề), "brand" (1-2 tag thương hiệu/chiến dịch). Tag tiếng Việt viết liền không dấu.
+7. "best_time": khung giờ đăng đề xuất kèm lý do ngắn.
+8. "visual_ideas": 3 ý tưởng hình ảnh / cảnh quay cụ thể cho bài.
+9. "tips": 2-3 lưu ý để bài đạt hiệu quả tốt hơn.
+
+${JSON_ONLY} Dạng:
+{"angle": "...", "titles": [{"style": "Tò mò", "text": "..."}], "hooks": ["..."], "captions": [{"style": "Kể chuyện", "text": "..."}], "ctas": ["..."], "hashtags": {"popular": ["#..."], "niche": ["#..."], "brand": ["#..."]}, "best_time": "...", "visual_ideas": ["..."], "tips": ["..."]}`;
+
+  const valid = (r) => Array.isArray(r.titles) && r.titles.length && Array.isArray(r.captions) && r.captions.length
+    && r.hashtags && typeof r.hashtags === 'object';
+
+  return run('suggest', prompt, valid, () => suggestFallback({ topic, channel, audience, goal, key_points, brand }), 3000);
+}
+
+// Gợi ý mẫu khi chưa có khóa AI: dựng từ thông tin người dùng nhập, đủ các phần như AI thật
+function suggestFallback({ topic, channel, audience, goal, key_points, brand }) {
+  const who = audience || 'bạn';
+  const points = String(key_points || '').split(/[\n;,]+/).map((s) => s.trim()).filter(Boolean).slice(0, 4);
+  const list = points.length
+    ? points.map((p) => `✅ ${p}`).join('\n')
+    : `✅ Những điều thú vị ít người để ý về ${topic}\n✅ Mẹo áp dụng được ngay\n✅ Kinh nghiệm thực tế từ đội ngũ của chúng mình`;
+  const brandTag = brand ? slugTag(brand) : '#contenthub';
+  const isSale = /bán|mua|đơn|doanh số|chuyển đổi/i.test(goal || '');
+  const cta = isSale ? 'Inbox ngay để được tư vấn và nhận ưu đãi nhé!' : 'Bình luận cho chúng mình biết suy nghĩ của bạn nhé!';
+  const times = {
+    Facebook: '19h30-21h30 tối các ngày trong tuần: người dùng rảnh tay lướt mạng sau giờ làm.',
+    TikTok: '20h-22h: lượng người xem TikTok cao nhất trong ngày.',
+    YouTube: '17h-19h: video kịp được đề xuất trước khung giờ xem tối.',
+    Website: '8h-10h sáng: người đọc tìm kiếm thông tin đầu giờ làm việc.',
+  };
+
+  return {
+    angle: `Chạm vào nhu cầu thật của ${who}: ai cũng từng nghe về ${topic}, nhưng ít người biết cách tận dụng nó đúng. Bài viết mang lại góc nhìn cụ thể, dễ áp dụng.`,
     titles: [
-      `${topic}: những điều bạn chưa biết`,
-      `5 phút hiểu hết về ${topic}`,
-      `Vì sao ai cũng nhắc đến ${topic}?`,
+      { style: 'Tò mò', text: `Sự thật về ${topic} mà ít ai nói cho bạn biết` },
+      { style: 'Con số', text: `5 điều cần biết về ${topic} trước khi quá muộn` },
+      { style: 'Câu hỏi', text: `${topic}: bạn đã thật sự hiểu đúng chưa?` },
+      { style: 'Cảm xúc', text: `Mình đã thay đổi hoàn toàn sau khi thử ${topic}` },
+      { style: 'Lợi ích', text: `${topic}: cách đơn giản để tiết kiệm thời gian mỗi ngày` },
     ],
-    caption: `Bạn đã thật sự hiểu về ${topic}? Cùng chúng mình khám phá những góc nhìn thú vị nhất trên ${channel} nhé! Đừng quên để lại bình luận chia sẻ suy nghĩ của bạn.`,
-    hashtags: [slugTag(topic), '#xuhuong', '#kienthuc', `#${String(channel).toLowerCase()}`, '#viral'],
-  }), 800);
+    hooks: [
+      `Dừng lại 3 giây! Nếu bạn quan tâm đến ${topic}, bài này dành cho bạn.`,
+      `90% mọi người đang hiểu sai về ${topic}. Bạn có nằm trong số đó?`,
+      `Mình ước gì đã biết điều này về ${topic} sớm hơn...`,
+    ],
+    captions: [
+      {
+        style: 'Kể chuyện',
+        text: `Hồi mới bắt đầu, mình cũng nghĩ ${topic} chẳng có gì đặc biệt 🤔\n\nCho đến khi mình thực sự bắt tay vào làm và nhận ra mọi thứ khác hẳn những gì mình tưởng.\n\nĐây là những điều mình rút ra:\n${list}\n\nNếu bạn cũng đang tìm hiểu về ${topic}, hy vọng câu chuyện này giúp bạn đi nhanh hơn mình 💪\n\n👉 ${cta}`,
+      },
+      {
+        style: 'Ngắn gọn súc tích',
+        text: `${topic} - đơn giản hơn bạn nghĩ ✨\n\n${list}\n\n👉 ${cta}`,
+      },
+      {
+        style: 'Thuyết phục hành động',
+        text: `Bạn đang bỏ lỡ điều gì với ${topic}? 😮\n\nMỗi ngày trôi qua mà chưa thử là mỗi ngày bạn mất đi cơ hội.\n\n${list}\n\n🔥 Đừng chỉ lưu bài này lại. Hãy bắt đầu ngay hôm nay!\n\n👉 ${cta}`,
+      },
+    ],
+    ctas: [
+      cta,
+      'Lưu bài này lại để xem khi cần nhé!',
+      'Tag ngay một người bạn cũng cần biết điều này 👇',
+    ],
+    hashtags: {
+      popular: ['#xuhuong', '#kienthuc', `#${String(channel).toLowerCase()}viet`],
+      niche: [slugTag(topic), `${slugTag(topic)}vietnam`, '#meohay'],
+      brand: [brandTag],
+    },
+    best_time: times[channel] || '19h-21h tối: thời điểm người dùng online nhiều nhất.',
+    visual_ideas: [
+      `Ảnh hoặc cảnh mở đầu cận cảnh, màu sắc nổi bật liên quan đến ${topic}`,
+      'Infographic tóm tắt các ý chính, nền sáng, chữ lớn dễ đọc trên điện thoại',
+      'Cảnh "trước - sau" hoặc so sánh để tăng sức thuyết phục',
+    ],
+    tips: [
+      'Đặt thông điệp quan trọng nhất ở dòng đầu tiên vì phần sau dễ bị ẩn sau "Xem thêm".',
+      'Trả lời bình luận trong 1 giờ đầu để tăng tương tác và độ phủ bài.',
+      'Gợi ý mẫu: hãy cấu hình AI_API_KEY để nhận nội dung viết riêng cho chủ đề này.',
+    ],
+  };
 }
 
 // 2. Kịch bản video chia cảnh

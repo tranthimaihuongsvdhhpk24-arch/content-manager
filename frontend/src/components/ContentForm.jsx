@@ -23,6 +23,7 @@ export default function ContentForm({ open, content, channels, users, onClose, o
   const [pending, setPending] = useState([]);   // file đã chọn, chờ tải lên khi bấm Lưu
   const [existing, setExisting] = useState(null); // bài đang sửa, kèm danh sách file đã có
   const channelId = Form.useWatch('channel_id', form);
+  const formatValue = Form.useWatch('format', form);
 
   // Kiểm tra file ngay khi chọn, giống quy định ở backend
   const beforeUpload = (file) => {
@@ -135,7 +136,7 @@ export default function ContentForm({ open, content, channels, users, onClose, o
           </Col>
         </Row>
 
-        <AiSuggestBox channelName={channelName} contentId={content?.id}
+        <AiSuggestBox channelName={channelName} format={formatValue} contentId={content?.id}
                       onUse={(v) => form.setFieldsValue(v)} />
 
         <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>

@@ -15,12 +15,17 @@ async function log(req, type, input, result, contentId = null) {
   );
 }
 
-// POST /api/ai/suggest  { topic, channel, tone?, audience?, content_id? }
+// POST /api/ai/suggest
+// { topic, channel, tone?, audience?, goal?, format?, key_points?, brand?, length?, content_id? }
 router.post('/suggest', wrap(async (req, res) => {
-  const { topic, channel, tone, audience, content_id } = req.body;
+  const { topic, channel, tone, audience, goal, format, key_points, brand, length, content_id } = req.body;
   required(topic, 'Vui lòng nhập chủ đề');
   required(channel, 'Vui lòng chọn kênh');
-  const input = { topic: String(topic).trim(), channel, tone, audience };
+  const clip = (s, n) => (s ? String(s).trim().slice(0, n) : undefined);
+  const input = {
+    topic: clip(topic, 300), channel, tone, format, length,
+    audience: clip(audience, 200), goal: clip(goal, 200), key_points: clip(key_points, 1000), brand: clip(brand, 100),
+  };
   const result = await ai.suggest(input);
   await log(req, 'suggest', input, result, content_id);
   res.json(result);
