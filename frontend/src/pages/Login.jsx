@@ -33,7 +33,7 @@ export default function Login() {
         <Typography.Title level={3} style={{ marginBottom: 4, color: '#6d28d9' }}>ContentHub</Typography.Title>
         <Typography.Paragraph type="secondary">Quản lý sản xuất nội dung đa kênh</Typography.Paragraph>
         {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
-        <Form layout="vertical" onFinish={onFinish} initialValues={{ email: 'admin@demo.com' }}>
+        <Form layout="vertical" onFinish={onFinish}>
           <Form.Item name="email" label="Email" rules={[{ required: true, message: 'Nhập email' }]}>
             <Input prefix={<MailOutlined />} placeholder="email@congty.com" />
           </Form.Item>
@@ -45,9 +45,6 @@ export default function Login() {
         <div style={{ textAlign: 'center', marginTop: 16 }}>
           Chưa có tài khoản? <Link to="/register">Đăng ký</Link>
         </div>
-        <Typography.Paragraph type="secondary" style={{ marginTop: 12, fontSize: 12 }}>
-          Tài khoản demo: admin@demo.com hoặc lan@demo.com, mật khẩu 123456
-        </Typography.Paragraph>
       </Card>
     </div>
   );
